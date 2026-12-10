@@ -1,0 +1,116 @@
+# بناء نسخة APK (debug) للعبة «سباق عربيات عمر وياسين» — يعمل على GitHub
+# الناتج: ملف kart-omar-yassin-v1.0.0.apk جاهز للتثبيت على أندرويد مباشرة،
+# ويُرفع كأصل (asset) في الإصدار kart-apk-v1.0.0 — رابطه ثابت:
+# https://github.com/midotaha1987-pixel/kart-omar-yassin-app/releases/download/kart-apk-v1.0.0/kart-omar-yassin-v1.0.0.apk
+#
+# ⚠️ قاعدة ذهبية — لا تحذف الإصدار أبداً: الإصدارات على مستودعات روني
+# immutable منذ نشرها (حذف إصدار يحرق الوسم نهائياً — GitHub يرفض إعادة
+# استخدامه: 422 «tag_name was used by an immutable release»). لذلك:
+# لو احتجنا إصداراً جديداً تماماً نستخدم وسماً جديداً (kart-apk-v1.0.1…)
+# ونحدّث رابط التحميل.
+# ⚠️ توقيع debug بمفتاح ثابت: كل بناء يوقّع بـ debug keystore جديد
+# يولّده الـ runner يختلف مفتاحه، فيرفض أندرويد تثبيت أي نسخة جديدة
+# فوق القديمة (INSTALL_FAILED_UPDATE_INCOMPATIBLE). لذلك التوقيع بمفتاح
+# ثابت ملتزم في android/app/kart-omar-yassin-debug.keystore
+# (signingConfigs.debug في android/app/build.gradle) — لا تغيّر المفتاح
+# أبداً وإلا عاد نفس العطل. من يحدّث من نسخة قديمة بمفتاح آخر يجب أن
+# يلغي تثبيت التطبيق أولاً (مرة واحدة) ثم يثبّت النسخة الجديدة.
+# ⚠️ الوسم kart-apk-v1.0.0 يُنشأ بالدفع المباشر من SSH قبل أول بناء
+# (الـ workflow لا ينشئ الوسوم).
+#
+# متى يعمل: عند دفع وسم kart-apk-v* فقط.
+# نسخة debug لا تحتاج مفتاح توقيع، وتصلح للتوزيع الداخلي فقط.
+# نسخة release الموقّعة (Google Play) تحتاج keystore + أسرار GitHub — تُضاف لاحقاً.
+# ملحوظة: اللعبة كاملة تعمل بدون إنترنت (مكتبة 3D وتسجيلات المعلق مضمّنة
+# في الملف) — لا يوجد جماعي أونلاين في هذه النسخة.
+name: Build Kart APK Release
+
+permissions:
+  contents: write
+
+on:
+  push:
+    tags: ["kart-apk-v*"]
+
+jobs:
+  build-release-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync web assets
+        run: npm run sync
+
+      # Capacitor 8's android library targets Java 21 — JDK 17 fails its
+      # compile with "invalid source release: 21".
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # GitHub-hosted runners already ship the full Android SDK (root-owned at
+      # /usr/local/lib/android/sdk). android-actions/setup-android@v3 fails on
+      # it (permission errors reinstalling over the preinstalled SDK), so use
+      # the preinstalled one directly instead.
+      - name: Use runner's preinstalled Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> "$GITHUB_ENV"
+          ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools"
+          ls "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platforms"
+
+      - name: Build APK (debug)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/gradle-android-apk.log"
+          test "${PIPESTATUS[0]}" -eq 0
+
+      # Keep the Gradle log when the build fails — the job log download
+      # needs repo auth, this artifact does not.
+      - name: Upload Gradle log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-android-apk-log
+          path: gradle-android-apk.log
+          if-no-files-found: warn
+
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk kart-omar-yassin-v1.0.0.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: kart-omar-yassin-apk
+          path: kart-omar-yassin-v1.0.0.apk
+          if-no-files-found: error
+
+      # Stable download URL:
+      # .../releases/download/kart-apk-v1.0.0/kart-omar-yassin-v1.0.0.apk
+      # (the tag kart-apk-v1.0.0 is created by direct SSH push; the workflow
+      # never deletes the release — see the header note about immutable tags)
+      - name: Create GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            echo "Release ${GITHUB_REF_NAME} already exists — uploading APK to it"
+            gh release upload "${GITHUB_REF_NAME}" kart-omar-yassin-v1.0.0.apk --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              --title "سباق عربيات عمر وياسين APK ${GITHUB_REF_NAME}" \
+              --notes "ملف تثبيت لعبة «سباق عربيات عمر وياسين» — آخر تحديث (نسخة debug للتوزيع الداخلي). اللعبة كاملة تعمل بدون إنترنت، بدون إعلانات وبدون تسجيل دخول." \
+              kart-omar-yassin-v1.0.0.apk
+          fi

@@ -1,0 +1,15 @@
+# Generated / local-only
+node_modules/
+www/
+*.log
+.DS_Store
+
+# Android build outputs (the android/ platform itself IS committed)
+android/.gradle/
+android/.idea/
+android/app/build/
+android/build/
+android/capacitor-cordova-android-plugins/build/
+android/local.properties
+android/*.iml
+android/app/*.iml
