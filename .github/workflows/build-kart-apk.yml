@@ -27,6 +27,7 @@ name: Build Kart APK Release
 
 permissions:
   contents: write
+  issues: write
 
 on:
   push:
@@ -86,6 +87,22 @@ jobs:
           name: gradle-android-apk-log
           path: gradle-android-apk.log
           if-no-files-found: warn
+
+      # Same reason: surface the log tail in an issue so the failure is
+      # readable without repo auth (artifact/job-log downloads need it).
+      - name: Report Gradle failure in an issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo '```'
+            tail -c 60000 gradle-android-apk.log || echo "no gradle log"
+            echo '```'
+          } > /tmp/issue_body.md
+          gh issue create \
+            --title "Kart APK build failure ${GITHUB_REF_NAME} run ${GITHUB_RUN_ID}" \
+            --body-file /tmp/issue_body.md
 
       - name: Rename APK
         run: |
