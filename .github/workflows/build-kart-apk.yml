@@ -88,13 +88,17 @@ jobs:
           if-no-files-found: warn
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk kart-omar-yassin-v1.0.0.apk
+        run: |
+          VERSION="${GITHUB_REF_NAME#kart-apk-}"
+          APK_NAME="kart-omar-yassin-${VERSION}.apk"
+          echo "APK_NAME=${APK_NAME}" >> "$GITHUB_ENV"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "${APK_NAME}"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: kart-omar-yassin-apk
-          path: kart-omar-yassin-v1.0.0.apk
+          path: ${{ env.APK_NAME }}
           if-no-files-found: error
 
       # Stable download URL:
@@ -107,10 +111,10 @@ jobs:
         run: |
           if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             echo "Release ${GITHUB_REF_NAME} already exists — uploading APK to it"
-            gh release upload "${GITHUB_REF_NAME}" kart-omar-yassin-v1.0.0.apk --clobber
+            gh release upload "${GITHUB_REF_NAME}" "${APK_NAME}" --clobber
           else
             gh release create "${GITHUB_REF_NAME}" \
               --title "سباق عربيات عمر وياسين APK ${GITHUB_REF_NAME}" \
               --notes "ملف تثبيت لعبة «سباق عربيات عمر وياسين» — آخر تحديث (نسخة debug للتوزيع الداخلي). اللعبة كاملة تعمل بدون إنترنت، بدون إعلانات وبدون تسجيل دخول." \
-              kart-omar-yassin-v1.0.0.apk
+${APK_NAME}
           fi
